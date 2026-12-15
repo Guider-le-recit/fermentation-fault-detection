@@ -12,7 +12,7 @@ import pandas as pd
 from _common import HOURLY, RESULTS
 
 from ewarn.data import Batches, recipe_inputs
-from ewarn.evaluate import detection_table, summarize
+from ewarn.evaluate import detection_table, episode_table, summarize
 from ewarn.monitor import PCAMonitor, ZScoreMonitor
 
 RESULTS.mkdir(exist_ok=True)
@@ -36,9 +36,11 @@ summary = {}
 for name, m in monitors.items():
     m.fit([batches.X[b] for b in train], [batches.X[b] for b in calib])
     table = detection_table(m, batches, test)
+    episodes = episode_table(m, batches, test)
     table.to_csv(RESULTS / f"detection_{name}.csv", index=False)
-    summary[name] = summarize(table)
-    print(f"\n== {name}\n{table.to_string(index=False)}\n{summary[name]}")
+    episodes.to_csv(RESULTS / f"episodes_{name}.csv", index=False)
+    summary[name] = summarize(table, episodes)
+    print(f"\n== {name}\n{episodes.to_string(index=False)}\n{summary[name]}")
 (RESULTS / "summary.json").write_text(json.dumps(summary, indent=2))
 
 b = batches.ids("faulty")[0]

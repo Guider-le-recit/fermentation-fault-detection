@@ -39,7 +39,43 @@ def detection_table(monitor, batches: Batches, ids: list[int]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def summarize(table: pd.DataFrame) -> dict:
+def fault_episodes(fault_now: np.ndarray) -> list[tuple[int, int]]:
+    """The stretches when a fault is active, as (first hour, last hour), counting hours from 1."""
+    on = np.flatnonzero(fault_now)
+    if not on.size:
+        return []
+    breaks = np.flatnonzero(np.diff(on) > 1)
+    starts = np.r_[on[0], on[breaks + 1]]
+    ends = np.r_[on[breaks], on[-1]]
+    return [(int(a) + 1, int(b) + 1) for a, b in zip(starts, ends)]
+
+
+def episode_table(monitor, batches: Batches, ids: list[int]) -> pd.DataFrame:
+    """One row per fault episode: when it started, how long it lasted, and whether the alarm went off during it.
+
+    Most faults in this data switch on and off two or three times, so scoring each episode separately is fairer
+    than one number per batch.
+    """
+    rows = []
+    for b in ids:
+        alarms = monitor.alarms(batches.X[b])
+        for k, (start, end) in enumerate(fault_episodes(batches.fault_now[b]), 1):
+            hits = np.flatnonzero(alarms[start - 1 : end])
+            rows.append(
+                {
+                    "batch": b,
+                    "episode": k,
+                    "start_h": start,
+                    "end_h": end,
+                    "length_h": end - start + 1,
+                    "caught": bool(hits.size),
+                    "delay_h": int(hits[0]) if hits.size else None,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def summarize(table: pd.DataFrame, episodes: pd.DataFrame | None = None) -> dict:
     faulty = table[table.fault_onset_h.notna()]
     normal = table[table.fault_onset_h.isna()]
     return {
@@ -49,4 +85,12 @@ def summarize(table: pd.DataFrame) -> dict:
         "median_delay_h": float(faulty.delay_h.dropna().median()) if faulty.detected.any() else None,
         "normal_batches": len(normal),
         "normal_batches_with_false_alarm": int((normal.false_alarm_hours > 0).sum()),
-    }
+    } | (
+        {
+            "fault_episodes": len(episodes),
+            "episodes_caught": int(episodes.caught.sum()),
+            "median_episode_delay_h": float(episodes.delay_h.dropna().median()) if episodes.caught.any() else None,
+        }
+        if episodes is not None
+        else {}
+    )
