@@ -3,10 +3,12 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from ewarn import data, synthetic  # noqa: E402
 from ewarn.evaluate import detection_table, summarize  # noqa: E402
+from ewarn.data import Batches  # noqa: E402
 from ewarn.monitor import PCAMonitor, ZScoreMonitor  # noqa: E402
 from ewarn.yield_model import yield_curve  # noqa: E402
 
@@ -47,3 +49,24 @@ def test_recipe_inputs_are_found(tmp_path):
     inputs = data.recipe_inputs(b, list(range(1, 91)))
     assert inputs == [b.variables[0]]
     assert b.variables[0] not in b.without(inputs).variables
+
+
+class _FixedAlarms:
+    def __init__(self, alarms):
+        self.a = np.array(alarms, bool)
+
+    def alarms(self, _):
+        return self.a
+
+    def first_alarm(self, _):
+        hits = np.flatnonzero(self.a)
+        return int(hits[0]) + 1 if hits.size else None
+
+
+def test_only_alarms_during_the_fault_count():
+    fault = np.array([0, 0, 1, 1, 1, 0, 0, 0])
+    b = Batches(["x"], {95: np.zeros((8, 1))}, {95: fault})
+    in_time = detection_table(_FixedAlarms([0, 0, 0, 1, 1, 1, 0, 0]), b, [95]).iloc[0]
+    assert in_time.detected and in_time.delay_h == 1 and not in_time.late
+    too_late = detection_table(_FixedAlarms([0, 0, 0, 0, 0, 0, 1, 1]), b, [95]).iloc[0]
+    assert not too_late.detected and too_late.late and pd.isna(too_late.delay_h)
