@@ -25,7 +25,7 @@ GROUPS = {
     "faulty": range(91, 101),
 }
 
-_META_KEYS = ("Batch reference", "Batch_ref", "Fault", "Control_ref", "PAT", "Raman spec")
+_META_KEYS = ("Batch reference", "Batch_ref", "Batch ID", "Fault", "Control_ref", "PAT", "Raman spec")
 # Offline lab results are sparse (mostly NaN); the monitor uses online signals only
 _OFFLINE_KEYS = ("offline", "Offline", "off-line")
 
@@ -63,7 +63,6 @@ def load_raw(data_dir: str | Path) -> pd.DataFrame:
     """Reads the raw CSV without the Raman spectra and adds a `batch` and a `fault_now` column."""
     path = Path(data_dir) / "Mendeley_data" / RAW_FILE
     header = pd.read_csv(path, nrows=0).columns
-    # Raman spectra start at the column named "2400"; skip them while reading (saves ~2 GB of RAM)
     stop = list(header).index("2400") if "2400" in header else len(header)
     df = pd.read_csv(path, usecols=list(header[:stop]))
     df[BATCH] = df[_batch_id_column(df)].astype(int)
@@ -139,6 +138,13 @@ class Batches:
             f[int(b)] = g[FAULT_NOW].to_numpy(int)
         return cls(variables, X, f)
 
+    def without(self, variables: list[str]) -> "Batches":
+        """The same batches with some variables left out."""
+        keep = [j for j, v in enumerate(self.variables) if v not in variables]
+        return Batches(
+            [self.variables[j] for j in keep], {b: x[:, keep] for b, x in self.X.items()}, self.fault_now
+        )
+
     def ids(self, group: str | None = None) -> list[int]:
         ids = sorted(self.X)
         return ids if group is None else [b for b in ids if group_of(b) == group]
@@ -147,3 +153,16 @@ class Batches:
         """The hour (counting from 1) when the fault started, or None if the batch was normal."""
         on = np.flatnonzero(self.fault_now[batch_id])
         return int(on[0]) + 1 if on.size else None
+
+
+def recipe_inputs(batches: Batches, ids: list[int], share: float = 0.5) -> list[str]:
+    """Variables that are identical in all the given batches for most hours.
+
+    These are settings the recipe fixes, like aeration rate or air pressure, not measurements of how the
+    process is doing. A fault in one of them is caught by checking the input against the recipe, so the
+    detectors leave them out and have to find faults through their effects.
+    """
+    n_hours = min(len(batches.X[b]) for b in ids)
+    stacked = np.stack([batches.X[b][:n_hours] for b in ids])
+    identical = (stacked.std(axis=0) < 1e-9).mean(axis=0)
+    return [v for v, frac in zip(batches.variables, identical) if frac > share]

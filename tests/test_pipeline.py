@@ -38,3 +38,12 @@ def test_yield_curve_runs(tmp_path):
     stats = data.load_stats(tmp_path)
     curve = yield_curve(b, stats["yield_kg"], b.ids(), cutoffs=[20, 100])
     assert len(curve) == 2 and np.isfinite(curve.r2).all()
+
+
+def test_recipe_inputs_are_found(tmp_path):
+    b, _ = _batches(tmp_path)
+    for i in b.X:
+        b.X[i][:, 0] = 42.0
+    inputs = data.recipe_inputs(b, list(range(1, 91)))
+    assert inputs == [b.variables[0]]
+    assert b.variables[0] not in b.without(inputs).variables

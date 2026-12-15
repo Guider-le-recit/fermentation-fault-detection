@@ -35,9 +35,10 @@ class _HourlyScaler:
         last = np.flatnonzero(~np.isnan(mean[:, 0]))[-1]
         mean[last + 1 :] = mean[last]
         std[last + 1 :] = std[last]
-        # Variables that never vary at some hour: avoid division by zero
-        floor = np.nanmedian(np.where(std > 0, std, np.nan), axis=0)
-        floor = np.where(np.isnan(floor), 1.0, floor) * 1e-2
+        # A variable that barely varies at some hour would give absurd z-scores, so the spread
+        # never goes below a tenth of the variable's overall spread
+        overall = np.vstack(trajectories).std(0)
+        floor = 0.1 * np.where(overall > 0, overall, 1.0)
         self.mean_, self.std_ = mean, np.maximum(std, floor)
         return self
 

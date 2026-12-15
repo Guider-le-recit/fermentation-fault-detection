@@ -11,12 +11,15 @@ import numpy as np
 import pandas as pd
 from _common import HOURLY, RESULTS
 
-from ewarn.data import Batches
+from ewarn.data import Batches, recipe_inputs
 from ewarn.evaluate import detection_table, summarize
 from ewarn.monitor import PCAMonitor, ZScoreMonitor
 
 RESULTS.mkdir(exist_ok=True)
 batches = Batches.from_hourly(pd.read_parquet(HOURLY))
+inputs = recipe_inputs(batches, [b for b in batches.ids() if b <= 90])
+print("left out (fixed by the recipe):", ", ".join(v.split("(")[0] for v in inputs) or "none")
+batches = batches.without(inputs)
 
 rng = np.random.default_rng(0)
 train, calib, test_normal = [], [], []
