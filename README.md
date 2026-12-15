@@ -39,6 +39,35 @@ which sensors contributed most to the error, because an alarm isn't much use if 
 
 As an extra, `scripts/run_yield.py` checks how early in a batch you can predict the final yield.
 
+## Results
+
+There are 21 fault episodes across the 10 faulty batches (most faults switch on and off a few times
+during a batch). The z-score baseline caught 13 of them and PCA caught 11, so the simple method wasn't
+beaten overall. The more interesting thing is that the two catch different kinds of fault:
+
+| Fault type | Batches | Episodes | Z-score | PCA |
+|---|---|---|---|---|
+| Aeration | 94, 99, 100 | 6 | all 6, ~3 h | all 6, ~2-3 h |
+| pH | 92, 98 | 4 | all 4, ~3-4 h | 2 of 4 (misses the short ones) |
+| Temperature / base flow | 93, 96 | 2 | both, 14-15 h | both, **7-10 h** |
+| Sugar feed | 91, 95, 97 | 9 | 1 of 9 | 1 of 9 |
+
+PCA is about twice as fast on the subtle temperature and base-flow faults, where no single sensor moves
+much but the combination looks wrong. The z-score is better on the pH faults: when pH moves a lot but
+still fits the normal relationships between sensors, PCA can reconstruct it and the error stays low. The
+sugar-feed faults are mostly missed by both; in practice you'd catch those by checking the feed rate
+against the recipe, which is one of the inputs I leave out of the detectors on purpose.
+
+On false alarms (on normal batches the detectors never saw), PCA raised none and the z-score raised one.
+
+![Per-batch scores](images/control_charts.png)
+
+*Each panel is one faulty batch. Red bands mark when a fault is active, the dashed line is the alarm
+limit. Full walkthrough in [notebooks/walkthrough.ipynb](notebooks/walkthrough.ipynb).*
+
+**Takeaway:** there's no single winner. The z-score handles big single-sensor changes, PCA handles subtle
+changes spread across sensors.
+
 ## Running it
 
 ```bash
